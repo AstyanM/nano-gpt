@@ -22,6 +22,7 @@ dependencies = [
 dev = [
     "ipython",
     "jupyter",
+    "pytest",
 ]
 
 [tool.setuptools]
@@ -29,3 +30,7 @@ packages = ["nanogpt", "nanogpt.micrograd"]
 
 [tool.setuptools.package-data]
 nanogpt = ["*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
