@@ -134,6 +134,7 @@ def train(
     max_new_tokens: int = 300,
     device: str | None = None,
     plot_path: str | Path | None = None,
+    checkpoint_path: str | Path | None = None,
 ) -> GPT:
     """Train a from-scratch GPT model under torch.no_grad() and sample text."""
     set_seed(seed)
@@ -160,6 +161,8 @@ def train(
 
     model.train()
     steps_since_log = 0
+    best_val_loss = float("inf")
+    best_step = -1
     t_start = time.perf_counter()
     history: dict[str, list[float]] = {
         "step_losses": [],
@@ -198,6 +201,10 @@ def train(
                     batch_size=batch_size,
                     device=dev,
                 )
+                if checkpoint_path is not None and losses["val"] < best_val_loss:
+                    best_val_loss = losses["val"]
+                    best_step = step
+                    model.save(checkpoint_path, chars=dataset.tokenizer.chars)
                 print(
                     f"step {step:4d}/{max_iters} | "
                     f"train {losses['train']:.4f} | val {losses['val']:.4f} | "
@@ -216,6 +223,12 @@ def train(
         out_plot = Path(plot_path)
         save_training_curves(history, out_plot)
         print(f"\nSaved training curves to {out_plot}")
+
+    if checkpoint_path is not None and best_step >= 0:
+        print(
+            f"\nSaved best checkpoint (step {best_step}, val_loss={best_val_loss:.4f}) "
+            f"to {Path(checkpoint_path)}"
+        )
 
     if max_new_tokens > 0:
         context = torch.zeros((1, 1), dtype=torch.long, device=dev)
@@ -244,6 +257,7 @@ def main() -> None:
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument("--seed", type=int, default=1337)
     parser.add_argument("--plot-path", type=Path, default=None)
+    parser.add_argument("--checkpoint-path", type=Path, default=None)
     args = parser.parse_args()
 
     train(
@@ -263,6 +277,7 @@ def main() -> None:
         max_new_tokens=args.max_new_tokens,
         device=args.device,
         plot_path=args.plot_path,
+        checkpoint_path=args.checkpoint_path,
     )
 
 

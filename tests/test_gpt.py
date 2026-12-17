@@ -117,3 +117,42 @@ def test_gpt_generate_shape_and_range() -> None:
     assert out.dtype == torch.long
     assert (out >= 0).all() and (out < vocab_size).all()
     assert manual.training is True
+
+
+def test_gpt_save_and_load_roundtrip(tmp_path) -> None:
+    set_seed(104)
+    vocab_size = 16
+    chars = list("abcdefghijklmnop")
+    _, manual = _build_matched_models(vocab_size=vocab_size)
+    manual.eval()
+
+    ckpt_path = tmp_path / "mini_gpt.pt"
+    manual.save(ckpt_path, chars=chars)
+
+    loaded, loaded_chars = GPT.load(ckpt_path, device="cpu")
+    loaded = loaded.to(dtype=torch.float64)
+    loaded.eval()
+
+    idx = torch.randint(0, vocab_size, (2, 6))
+    orig_logits, _ = manual(idx)
+    loaded_logits, _ = loaded(idx)
+
+    assert loaded_chars == chars
+    assert torch.equal(orig_logits, loaded_logits)
+
+
+def test_gpt_generate_temperature_and_top_k() -> None:
+    set_seed(105)
+    vocab_size = 16
+    _, manual = _build_matched_models(vocab_size=vocab_size)
+    idx = torch.randint(0, vocab_size, (2, 4))
+
+    out = manual.generate(idx, max_new_tokens=8, temperature=0.8, top_k=5)
+    assert out.shape == (2, 12)
+    assert (out >= 0).all() and (out < vocab_size).all()
+
+    set_seed(1)
+    greedy_a = manual.generate(idx, max_new_tokens=8, temperature=0.5, top_k=1)
+    set_seed(999)
+    greedy_b = manual.generate(idx, max_new_tokens=8, temperature=0.5, top_k=1)
+    assert torch.equal(greedy_a, greedy_b)

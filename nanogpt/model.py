@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import torch
 
 from .nn import (
@@ -253,8 +254,19 @@ class GPT(Module):
         self.token_embedding_table.backward(dx)
         self.position_embedding_table.backward(dx.sum(dim=0))
 
-    def generate(self, idx: torch.Tensor, max_new_tokens: int) -> torch.Tensor:
+    def generate(
+        self,
+        idx: torch.Tensor,
+        max_new_tokens: int,
+        temperature: float = 1.0,
+        top_k: int | None = None,
+    ) -> torch.Tensor:
         """Autoregressively sample `max_new_tokens` tokens conditioned on `idx`."""
+        if temperature <= 0.0:
+            raise ValueError(f"temperature must be > 0, got {temperature}")
+        if top_k is not None and top_k <= 0:
+            raise ValueError(f"top_k must be > 0 or None, got {top_k}")
+
         was_training = self.training
         self.eval()
         try:
@@ -262,7 +274,14 @@ class GPT(Module):
                 for _ in range(max_new_tokens):
                     idx_cond = idx[:, -self.block_size :]
                     logits, _ = self(idx_cond)
-                    logits_last = logits[:, -1, :]  # (B, vocab_size)
+                    logits_last = logits[:, -1, :] / temperature  # (B, vocab_size)
+                    if top_k is not None:
+                        k = min(top_k, logits_last.shape[-1])
+                        top_vals, _ = torch.topk(logits_last, k, dim=-1)
+                        logits_last = logits_last.masked_fill(
+                            logits_last < top_vals[:, -1].unsqueeze(-1),
+                            float("-inf"),
+                        )
                     probs = softmax(logits_last, dim=-1)  # (B, vocab_size)
                     idx_next = torch.multinomial(probs, num_samples=1)  # (B, 1)
                     idx = torch.cat((idx, idx_next), dim=1)  # (B, T + 1)
@@ -270,3 +289,43 @@ class GPT(Module):
             if was_training:
                 self.train()
         return idx
+
+    def save(self, path: str | Path, chars: list[str] | None = None) -> None:
+        """Save model config, CPU parameter tensors, and optional tokenizer chars."""
+        out_path = Path(path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "config": {
+                    "vocab_size": self.vocab_size,
+                    "n_embd": self.n_embd,
+                    "block_size": self.block_size,
+                    "n_head": self.n_head,
+                    "n_layer": self.n_layer,
+                },
+                "params": [p.data.detach().cpu() for p in self.parameters()],
+                "chars": chars,
+            },
+            out_path,
+        )
+
+    @classmethod
+    def load(
+        cls,
+        path: str | Path,
+        device: str | torch.device = "cpu",
+    ) -> tuple[GPT, list[str] | None]:
+        """Load a checkpoint saved by `GPT.save` onto `device`."""
+        ckpt = torch.load(path, map_location="cpu", weights_only=True)
+        model = cls(**ckpt["config"], dropout=0.0)
+        params = model.parameters()
+        saved_params = ckpt["params"]
+        if len(params) != len(saved_params):
+            raise ValueError(
+                f"Checkpoint parameter count mismatch: expected {len(params)}, got {len(saved_params)}"
+            )
+        with torch.no_grad():
+            for param, saved in zip(params, saved_params):
+                param.data.copy_(saved)
+        model.to(device)
+        return model, ckpt.get("chars")

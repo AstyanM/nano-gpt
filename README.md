@@ -7,9 +7,9 @@ This repository follows Andrej Karpathy's *Zero to Hero* series (from `micrograd
 ## What's built from scratch
 
 - **Core layers (`nanogpt/nn.py`)**: `Parameter`, `Module`, `Linear` (2D/3D), `Embedding` (vectorized backward), `LayerNorm` (3D), `ReLU`, `Tanh`, `Dropout`, `Sequential`, numerically stable `softmax`, and `CrossEntropyLoss` — each with explicit `forward()` and `backward()`.
-- **GPT architecture (`nanogpt/model.py`)**: causal self-attention (`Head`), `MultiHeadAttention`, `FeedForward`, pre-norm residual `Block`, and `GPT` (`forward`, manual `backward`, and autoregressive `generate`).
+- **GPT architecture (`nanogpt/model.py`)**: causal self-attention (`Head`), `MultiHeadAttention`, `FeedForward`, pre-norm residual `Block`, and `GPT` (`forward`, manual `backward`, checkpoint `save`/`load`, and autoregressive `generate` with `temperature` and `top_k`).
 - **Optimizers (`nanogpt/optim.py`)**: `SGD` and `AdamW` (momentum, second moment, bias correction, and decoupled weight decay) under `torch.no_grad()`.
-- **Data & training (`nanogpt/data.py`, `nanogpt/train.py`)**: character-level tokenizer and dataset loader for Tiny Shakespeare, training loop with validation loss, gradient norm, `log10(update / data)` diagnostics, and curve plotting.
+- **Data, training & sampling (`nanogpt/data.py`, `nanogpt/train.py`, `nanogpt/sample.py`)**: character-level tokenizer and dataset loader for Tiny Shakespeare, training loop with validation loss, gradient norm, `log10(update / data)` diagnostics, curve plotting, best-validation checkpointing, and CLI text generation.
 
 ## Repository structure
 
@@ -19,10 +19,12 @@ nanogpt/
 ├── nn.py             # Manual forward/backward tensor layers and CrossEntropyLoss
 ├── model.py          # Decoder-only GPT (forward, manual backward, generate)
 ├── optim.py          # Manual SGD and AdamW optimizers
-├── train.py          # Training loop, diagnostics, curve plotting, and text sampling
+├── train.py          # Training loop, diagnostics, curve plotting, and best-val checkpointing
+├── sample.py         # CLI text generation from saved checkpoints (temperature / top-k)
 ├── utils.py          # Device selection, seeding, and gradient comparison (cmp_grad)
 ├── reference_gpt.py  # PyTorch torch.nn oracle used to verify manual gradients
 └── micrograd/        # Scalar autograd engine from the micrograd intro
+checkpoints/          # Pretrained 1M-parameter checkpoint (gpt_1m.pt)
 notebooks/            # Step-by-step study notebooks (micrograd -> makemore -> GPT)
 data/                 # names.txt and Shakespeare.txt
 tests/                # PyTorch parity test suite (nn, GPT, SGD/AdamW)
@@ -50,7 +52,19 @@ python -u -m nanogpt.train \
   --batch-size 64 --block-size 64 --n-embd 128 --n-head 8 --n-layer 5 \
   --dropout 0.1 --lr 1e-3 --weight-decay 0.01 \
   --max-iters 5000 --eval-interval 150 --eval-iters 30 \
-  --max-new-tokens 1000 --plot-path notebooks/figures/training_curves_1m.png
+  --max-new-tokens 1000 --plot-path notebooks/figures/training_curves_1m.png \
+  --checkpoint-path checkpoints/gpt_1m.pt
+```
+
+Generate text from the pretrained checkpoint:
+
+```bash
+python -m nanogpt.sample \
+  --checkpoint checkpoints/gpt_1m.pt \
+  --prompt "ROMEO:\n" \
+  --max-new-tokens 400 \
+  --temperature 0.8 \
+  --top-k 20
 ```
 
 Run the PyTorch parity test suite:
