@@ -15,6 +15,7 @@ from .nn import (
     Tanh,
     softmax,
 )
+from .optim import SGD, AdamW
 from .reference_gpt import ReferenceGPT, estimate_loss
 from .utils import cmp_grad, get_device, set_seed
 
@@ -37,6 +38,8 @@ __all__ = [
     "Sequential",
     "CrossEntropyLoss",
     "softmax",
+    "SGD",
+    "AdamW",
     "ReferenceGPT",
     "estimate_loss",
     "get_device",
