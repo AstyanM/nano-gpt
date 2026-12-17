@@ -37,11 +37,10 @@ class Parameter:
 
 
 class Module:
-    """Base class for manual forward/backward modules operating under torch.no_grad()."""
+    """Minimal base class for manual forward/backward modules."""
 
     def __init__(self) -> None:
         self.training: bool = True
-        self._buffer_names: list[str] = []
 
     def __call__(self, *args, **kwargs):
         return self.forward(*args, **kwargs)
@@ -52,63 +51,11 @@ class Module:
     def backward(self, *args, **kwargs):
         raise NotImplementedError
 
-    def register_buffer(self, name: str, tensor: torch.Tensor) -> None:
-        setattr(self, name, tensor.detach())
-        if name not in self._buffer_names:
-            self._buffer_names.append(name)
-
-    def _iter_items(self, seen: set[int] | None = None) -> Iterator[Parameter | Module]:
-        if seen is None:
-            seen = set()
-
-        def _walk(obj: object) -> Iterator[Parameter | Module]:
-            if isinstance(obj, Parameter):
-                obj_id = id(obj)
-                if obj_id not in seen:
-                    seen.add(obj_id)
-                    yield obj
-            elif isinstance(obj, Module):
-                obj_id = id(obj)
-                if obj_id not in seen:
-                    seen.add(obj_id)
-                    yield obj
-            elif isinstance(obj, (list, tuple)):
-                for item in obj:
-                    yield from _walk(item)
-
-        for value in self.__dict__.values():
-            yield from _walk(value)
-
-    def submodules(self) -> list[Module]:
-        """Return direct and nested child modules, deduplicated in insertion order."""
-        seen: set[int] = {id(self)}
-        result: list[Module] = []
-        for item in self._iter_items(seen=set()):
-            if isinstance(item, Module) and id(item) not in seen:
-                seen.add(id(item))
-                result.append(item)
-                for sub in item.submodules():
-                    if id(sub) not in seen:
-                        seen.add(id(sub))
-                        result.append(sub)
-        return result
+    def children(self) -> list[Module]:
+        return []
 
     def parameters(self) -> list[Parameter]:
-        """Return all unique parameters in this module and its submodules."""
-        seen: set[int] = set()
-        params: list[Parameter] = []
-
-        def _collect(mod: Module) -> None:
-            for item in mod._iter_items():
-                if isinstance(item, Parameter):
-                    if id(item) not in seen:
-                        seen.add(id(item))
-                        params.append(item)
-                elif isinstance(item, Module):
-                    _collect(item)
-
-        _collect(self)
-        return params
+        return [p for child in self.children() for p in child.parameters()]
 
     def zero_grad(self) -> None:
         for param in self.parameters():
@@ -116,8 +63,8 @@ class Module:
 
     def train(self, mode: bool = True) -> Module:
         self.training = mode
-        for mod in self.submodules():
-            mod.training = mode
+        for child in self.children():
+            child.train(mode)
         return self
 
     def eval(self) -> Module:
@@ -128,16 +75,8 @@ class Module:
         device: str | torch.device | None = None,
         dtype: torch.dtype | None = None,
     ) -> Module:
-        for item in self._iter_items():
-            if isinstance(item, Parameter):
-                item.to(device=device, dtype=dtype)
-            elif isinstance(item, Module):
-                item.to(device=device, dtype=dtype)
-
-        for name in self._buffer_names:
-            buf = getattr(self, name)
-            buf_dtype = dtype if (dtype is not None and buf.is_floating_point()) else None
-            setattr(self, name, buf.to(device=device, dtype=buf_dtype))
+        for param in self.parameters():
+            param.to(device=device, dtype=dtype)
         return self
 
 
@@ -157,6 +96,9 @@ class Linear(Module):
         )
         self.bias = Parameter(torch.zeros(fan_out)) if bias else None
         self._x: torch.Tensor | None = None
+
+    def parameters(self) -> list[Parameter]:
+        return [self.weight] + ([] if self.bias is None else [self.bias])
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         self._x = x
@@ -189,6 +131,9 @@ class Embedding(Module):
             torch.randn((num_embeddings, embedding_dim), generator=generator)
         )
         self._idx: torch.Tensor | None = None
+
+    def parameters(self) -> list[Parameter]:
+        return [self.weight]
 
     def forward(self, idx: torch.Tensor) -> torch.Tensor:
         self._idx = idx
@@ -275,6 +220,9 @@ class Sequential(Module):
         else:
             self.layers = list(layers)  # type: ignore[arg-type]
 
+    def children(self) -> list[Module]:
+        return self.layers
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         for layer in self.layers:
             x = layer(x)
@@ -355,6 +303,9 @@ class LayerNorm(Module):
         self.beta = Parameter(torch.zeros(dim))
         self._xhat: torch.Tensor | None = None
         self._inv_std: torch.Tensor | None = None
+
+    def parameters(self) -> list[Parameter]:
+        return [self.gamma, self.beta]
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         mean = x.mean(dim=-1, keepdim=True)

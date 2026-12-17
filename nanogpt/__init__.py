@@ -1,6 +1,7 @@
 """nanoGPT package: data utilities, manual nn building blocks, helpers, and reference PyTorch oracle."""
 
 from .data import CharTokenizer, TextDataset
+from .model import GPT, Block, FeedForward, Head, MultiHeadAttention
 from .nn import (
     CrossEntropyLoss,
     Dropout,
@@ -20,6 +21,11 @@ from .utils import cmp_grad, get_device, set_seed
 __all__ = [
     "CharTokenizer",
     "TextDataset",
+    "Head",
+    "MultiHeadAttention",
+    "FeedForward",
+    "Block",
+    "GPT",
     "Parameter",
     "Module",
     "Linear",
