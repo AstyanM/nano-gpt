@@ -25,7 +25,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["nanogpt"]
+packages = ["nanogpt", "nanogpt.micrograd"]
 
 [tool.setuptools.package-data]
 nanogpt = ["*.txt"]

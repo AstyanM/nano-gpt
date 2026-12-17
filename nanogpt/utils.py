@@ -1,46 +1,47 @@
-"""
-This file is dedicated to utility functions that will serve the global framework.
+"""Utility helpers for device selection, reproducibility, and gradient checks."""
 
+from __future__ import annotations
 
-"""
-
-import numpy as np
 import torch
-import torch.nn.functional as F
 
 
-def make_encode(seq_symb: list[str], start_symb: str, end_symb: str = None):
+def get_device(preferred: str | None = None) -> torch.device:
+    """Return the preferred torch device or auto-detect CUDA / MPS / CPU."""
+    if preferred is not None:
+        return torch.device(preferred)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
 
-    assert start_symb not in set(seq_symb)
-    if end_symb:
-        assert end_symb not in set(seq_symb)
 
-    offset = 2 if end_symb else 1
-    vocab_size = len(set(seq_symb)) + offset
+def set_seed(seed: int) -> None:
+    """Set PyTorch RNG seed for CPU and all CUDA devices if available."""
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
 
-    stoi = {s: i + offset for i, s in enumerate(seq_symb)}
-    stoi[start_symb] = 0
-    if end_symb:
-        stoi[end_symb] = 1
-    else :
-        end_symb = start_symb
 
-    itos = {i: s for s, i in stoi.items()}
+def cmp_grad(
+    name: str,
+    manual_grad: torch.Tensor,
+    ref_grad: torch.Tensor,
+    rtol: float = 1e-5,
+    atol: float = 1e-6,
+    verbose: bool = True,
+) -> bool:
+    """Compare a manual gradient tensor against a reference gradient tensor."""
+    manual = manual_grad.detach()
+    ref = ref_grad.detach().to(device=manual.device, dtype=manual.dtype)
 
-    def encode_seq(seq: list[str]):
-        seq = [start_symb] + list(seq) + [end_symb]
-        return F.one_hot(torch.tensor([stoi[c] for c in seq]), vocab_size)
+    exact = torch.equal(manual, ref)
+    approx = torch.allclose(manual, ref, rtol=rtol, atol=atol)
+    maxdiff = (manual - ref).abs().max().item() if manual.numel() > 0 else 0.0
 
-    def decode_seq(seqs: torch.Tensor):
-        ret_shape = seqs.shape
-
-        # indice du 1 dans chaque vecteur one-hot
-        idx = seqs.reshape(-1, vocab_size).argmax(dim=-1)
-        dec_flat = [itos[int(i)] for i in idx]
-
-        out_shape = tuple(ret_shape[:-1])
-        if out_shape == ():
-            return dec_flat[0]
-        return np.array(dec_flat, dtype=object).reshape(out_shape)
-
-    return itos, stoi, encode_seq, decode_seq
+    if verbose:
+        print(
+            f"{name:15s} | exact: {str(exact):5s} | "
+            f"approximate: {str(approx):5s} | maxdiff: {maxdiff}"
+        )
+    return approx
