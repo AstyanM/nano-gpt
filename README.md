@@ -60,3 +60,34 @@ Trained with 100% manual backprop and manual `AdamW` on CUDA (`1,014,593` parame
 - **Validation loss**: `1.55` (best) / `1.58` (final)
 
 ![Training curves](notebooks/figures/training_curves_1m.png)
+
+### Generated sample
+
+```text
+CLIFFORD:
+I did not thus discourse!
+
+HASTINGS:
+Believed;
+Let me be touch'd of they, let's abseement.
+
+DUKE OF YORK:
+'Clown careter the serves and all to him,
+He shall corruel pity me ground to from myself!
+Four daughter to tell I here something up graze.
+
+WARWICK:
+Whose respect talk a kiss obedPard!
+That them a kill unform comes of coard.
+
+DUKE VINCENTIO:
+What is thy fame, are seeming a'll fair,
+See he unsul, Morta, 'tis with King What noble Oxfast;
+So hope, so mighty gold of the yours,
+And but what Warwicksary God's realerge Laurence.
+
+MENENIUS:
+Who is report to his pould a count,
+With queen's all hopes to him. For him, good making
+That when you are-fairer, is no law earth.
+```
