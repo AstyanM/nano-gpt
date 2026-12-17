@@ -5,11 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nanogpt"
 version = "0.1.0"
-description = "Recreating ChatGPT from backpropagation"
+description = "Character-level GPT Transformer built from scratch with manual backpropagation and AdamW"
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [
-    {name = "Maxime Carraze"},
+    {name = "AstyanM"},
+    {name = "Maxime Carrazé"},
 ]
 requires-python = ">=3.10"
 dependencies = [

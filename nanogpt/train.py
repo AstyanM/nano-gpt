@@ -30,12 +30,11 @@ def save_training_curves(history: dict[str, list[float]], plot_path: Path) -> No
 
     # 1. Loss curves
     ax = axes[0]
-    step_losses = history["step_losses"]
-    ax.plot(range(len(step_losses)), step_losses, color="tab:blue", alpha=0.2, label="batch train")
+    step_losses = history.get("step_losses", [])
+    if step_losses:
+        ax.plot(range(len(step_losses)), step_losses, color="tab:blue", alpha=0.2, label="batch train")
     ax.plot(history["eval_steps"], history["train_losses"], "-o", markersize=3, label="eval train")
     ax.plot(history["eval_steps"], history["val_losses"], "-o", markersize=3, label="eval val")
-    ax.axhline(2.06, color="gray", linestyle="--", linewidth=1, label="plan ref (2.06)")
-    ax.axhline(1.61, color="green", linestyle=":", linewidth=1, label="notebook ref (1.61)")
     ax.set_title("Loss (train vs val)")
     ax.set_xlabel("step")
     ax.set_ylabel("cross-entropy loss")
