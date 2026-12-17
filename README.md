@@ -25,6 +25,7 @@ nanogpt/
 └── micrograd/        # Scalar autograd engine from the micrograd intro
 notebooks/            # Step-by-step study notebooks (micrograd -> makemore -> GPT)
 data/                 # names.txt and Shakespeare.txt
+tests/                # PyTorch parity test suite (nn, GPT, SGD/AdamW)
 ```
 
 ## Quickstart
@@ -50,6 +51,12 @@ python -u -m nanogpt.train \
   --dropout 0.1 --lr 1e-3 --weight-decay 0.01 \
   --max-iters 5000 --eval-interval 150 --eval-iters 30 \
   --max-new-tokens 1000 --plot-path notebooks/figures/training_curves_1m.png
+```
+
+Run the PyTorch parity test suite:
+
+```bash
+pytest -v
 ```
 
 ## Results (Tiny Shakespeare)
@@ -91,3 +98,35 @@ Who is report to his pould a count,
 With queen's all hopes to him. For him, good making
 That when you are-fairer, is no law earth.
 ```
+
+## Validation & Benchmark vs PyTorch
+
+Numerical parity and performance benchmarks comparing the manual implementation against `ReferenceGPT` (`torch.nn` + autograd + `torch.optim.AdamW`) are reproduced in [notebooks/gpt_comparison.ipynb](notebooks/gpt_comparison.ipynb).
+
+### Gradient accuracy (`max_abs_diff`)
+
+| Component | CPU (`float64`) | CUDA (`float32`) |
+| --- | --- | --- |
+| `Linear (3D)` | `3.553e-15` | `0.000e+00` |
+| `Embedding` | `0.000e+00` | `1.192e-07` |
+| `LayerNorm (3D)` | `3.553e-15` | `1.907e-06` |
+| `CrossEntropyLoss (3D)` | `8.674e-19` | `6.985e-10` |
+| `GPT (full)` | `1.735e-17` | `1.490e-08` |
+
+### Training parity (10 `AdamW` steps, identical init & batches)
+
+| Backend | Steps | Max loss diff | Max weight diff |
+| --- | --- | --- | --- |
+| CPU (`float64`) | 10 | `8.882e-16` | `2.422e-14` |
+| CUDA (`float32`) | 10 | `4.768e-07` | `2.384e-06` |
+
+### Performance (1M-parameter config on CUDA)
+
+Measured on `NVIDIA GeForce RTX 5070 Laptop GPU` (`batch_size=64`, `block_size=64`, `n_embd=128`, `n_head=8`, `n_layer=5`, `dropout=0.1`, 50 timed iterations after 10 warmup steps):
+
+| Implementation | Params | ms/iter | Ratio |
+| --- | --- | --- | --- |
+| `GPT` (manual) + `AdamW` (manual) | `1,014,593` | `66.03` | `1.64x` |
+| `ReferenceGPT` + `torch.optim.AdamW` | `1,014,593` | `40.23` | `1.00x` |
+
+The `1.64x` overhead comes from Python-level orchestration of `backward()` and per-parameter `AdamW` updates, unfused elementary tensor operations in `LayerNorm`, `softmax`, and `CrossEntropyLoss`, and the sequential Python loop over the 8 attention heads per block (`5 × 8 = 40` `Head` calls) in `MultiHeadAttention`.
