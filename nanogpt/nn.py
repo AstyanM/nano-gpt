@@ -342,3 +342,47 @@ class CrossEntropyLoss(Module):
         dlogits[torch.arange(n, device=dlogits.device), self._targets] -= 1.0
         dlogits /= n
         return dlogits.reshape(self._logits_shape)
+
+
+class LayerNorm(Module):
+    """Layer normalization over the last dimension (*, C) using biased variance."""
+
+    def __init__(self, dim: int, eps: float = 1e-5) -> None:
+        super().__init__()
+        self.dim = dim
+        self.eps = eps
+        self.gamma = Parameter(torch.ones(dim))
+        self.beta = Parameter(torch.zeros(dim))
+        self._xhat: torch.Tensor | None = None
+        self._inv_std: torch.Tensor | None = None
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        mean = x.mean(dim=-1, keepdim=True)
+        diff = x - mean
+        var = (diff**2).mean(dim=-1, keepdim=True)
+        inv_std = (var + self.eps) ** -0.5
+        xhat = diff * inv_std
+
+        self._xhat = xhat
+        self._inv_std = inv_std
+        return self.gamma.data * xhat + self.beta.data
+
+    def backward(self, dout: torch.Tensor) -> torch.Tensor:
+        assert self._xhat is not None and self._inv_std is not None, (
+            "backward() called before forward()"
+        )
+        c = dout.shape[-1]
+        dout_2d = dout.reshape(-1, c)
+        xhat_2d = self._xhat.reshape(-1, c)
+
+        self.gamma.grad += (dout_2d * xhat_2d).sum(dim=0)
+        self.beta.grad += dout_2d.sum(dim=0)
+
+        dxhat = dout * self.gamma.data
+        dx = (self._inv_std / c) * (
+            c * dxhat
+            - dxhat.sum(dim=-1, keepdim=True)
+            - self._xhat * (dxhat * self._xhat).sum(dim=-1, keepdim=True)
+        )
+        return dx
+
