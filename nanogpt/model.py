@@ -65,6 +65,32 @@ class Head(Module):
         self._wei = wei
         return out
 
+    def backward(self, dout: torch.Tensor) -> torch.Tensor:
+        assert (
+            self._q is not None
+            and self._k is not None
+            and self._v is not None
+            and self._probs is not None
+            and self._wei is not None
+        ), "backward() called before forward()"
+
+        dwei = dout @ self._v.transpose(-2, -1)  # (B, T, T)
+        dv = self._wei.transpose(-2, -1) @ dout  # (B, T, hs)
+        dprobs = self.dropout.backward(dwei)
+
+        dot = (dprobs * self._probs).sum(dim=-1, keepdim=True)
+        dscores = self._probs * (dprobs - dot)
+        dscores = dscores * (self.head_size**-0.5)
+
+        dq = dscores @ self._k  # (B, T, hs)
+        dk = dscores.transpose(-2, -1) @ self._q  # (B, T, hs)
+
+        return (
+            self.query.backward(dq)
+            + self.key.backward(dk)
+            + self.value.backward(dv)
+        )
+
 
 class MultiHeadAttention(Module):
     """Multiple heads of causal self-attention in parallel."""
@@ -91,6 +117,14 @@ class MultiHeadAttention(Module):
         out = torch.cat([h(x) for h in self.heads], dim=-1)
         return self.dropout(self.proj(out))
 
+    def backward(self, dout: torch.Tensor) -> torch.Tensor:
+        dconcat = self.proj.backward(self.dropout.backward(dout))
+        dheads = torch.chunk(dconcat, len(self.heads), dim=-1)
+        dx = self.heads[0].backward(dheads[0])
+        for head, dh in zip(self.heads[1:], dheads[1:]):
+            dx = dx + head.backward(dh)
+        return dx
+
 
 class FeedForward(Module):
     """Position-wise feed-forward network."""
@@ -109,6 +143,9 @@ class FeedForward(Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)
+
+    def backward(self, dout: torch.Tensor) -> torch.Tensor:
+        return self.net.backward(dout)
 
 
 class Block(Module):
@@ -138,6 +175,11 @@ class Block(Module):
         x = x + self.sa(self.ln1(x))
         x = x + self.ffwd(self.ln2(x))
         return x
+
+    def backward(self, dout: torch.Tensor) -> torch.Tensor:
+        dx1 = dout + self.ln2.backward(self.ffwd.backward(dout))
+        dx = dx1 + self.ln1.backward(self.sa.backward(dx1))
+        return dx
 
 
 class GPT(Module):
@@ -202,6 +244,14 @@ class GPT(Module):
             loss = self.loss_fn(logits, targets)
 
         return logits, loss
+
+    def backward(self) -> None:
+        dlogits = self.loss_fn.backward()
+        dx = self.lm_head.backward(dlogits)
+        dx = self.ln_f.backward(dx)
+        dx = self.blocks.backward(dx)
+        self.token_embedding_table.backward(dx)
+        self.position_embedding_table.backward(dx.sum(dim=0))
 
     def generate(self, idx: torch.Tensor, max_new_tokens: int) -> torch.Tensor:
         """Autoregressively sample `max_new_tokens` tokens conditioned on `idx`."""
