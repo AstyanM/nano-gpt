@@ -1,12 +1,34 @@
-"""nanoGPT package: data utilities, helpers, and reference PyTorch oracle."""
+"""nanoGPT package: data utilities, manual nn building blocks, helpers, and reference PyTorch oracle."""
 
 from .data import CharTokenizer, TextDataset
+from .nn import (
+    CrossEntropyLoss,
+    Dropout,
+    Embedding,
+    Linear,
+    Module,
+    Parameter,
+    ReLU,
+    Sequential,
+    Tanh,
+    softmax,
+)
 from .reference_gpt import ReferenceGPT, estimate_loss
 from .utils import cmp_grad, get_device, set_seed
 
 __all__ = [
     "CharTokenizer",
     "TextDataset",
+    "Parameter",
+    "Module",
+    "Linear",
+    "Embedding",
+    "ReLU",
+    "Tanh",
+    "Dropout",
+    "Sequential",
+    "CrossEntropyLoss",
+    "softmax",
     "ReferenceGPT",
     "estimate_loss",
     "get_device",
